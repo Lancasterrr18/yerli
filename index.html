@@ -1,0 +1,1907 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mavimsi Discord Klonu</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Phosphor Icons (Simgeler için) -->
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  
+  <!-- React & ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  
+  <!-- Babel (Tarayıcıda JSX derlemek için) -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Firebase (V8 Compat - Import kullanmamak için) -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+  <style>
+    .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background-color: transparent; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #1e293b; border-radius: 10px; }
+    .custom-scrollbar:hover::-webkit-scrollbar-thumb { background-color: #334155; }
+  </style>
+</head>
+<body class="bg-[#172033] text-slate-200 m-0 overflow-hidden">
+  
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // --- FIREBASE BAŞLATMA ---
+    const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+    
+    // Eğer daha önce başlatılmadıysa başlat (React Hot Reload koruması)
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'discord-clone-blue';
+
+    // Firebase yol yardımcıları (V8 formatı)
+    const getRef = (collectionName) => db.collection('artifacts').doc(appId).collection('public').doc('data').collection(collectionName);
+    const usersRef = getRef('users');
+    const serversRef = getRef('servers');
+    const channelsRef = getRef('channels');
+    const messagesRef = getRef('messages');
+
+    function App() {
+      // --- DURUM YÖNETİMİ (STATE) ---
+      const [authUser, setAuthUser] = useState(null);
+      const [isAuthReady, setIsAuthReady] = useState(false);
+      
+      const [isLoggedIn, setIsLoggedIn] = useState(false);
+      const [currentUserProfile, setCurrentUserProfile] = useState(null);
+      
+      const [authMode, setAuthMode] = useState('register');
+      const [authError, setAuthError] = useState('');
+      
+      const [regUsername, setRegUsername] = useState('');
+      const [regTag, setRegTag] = useState('');
+      const [regEmail, setRegEmail] = useState('');
+      const [regPassword, setRegPassword] = useState('');
+      
+      const [loginEmail, setLoginEmail] = useState('');
+      const [loginPassword, setLoginPassword] = useState('');
+
+      const [servers, setServers] = useState([]);
+      const [channels, setChannels] = useState([]);
+      const [messages, setMessages] = useState([]);
+      const [users, setUsers] = useState([]);
+
+      const [activeServerId, setActiveServerId] = useState('@me'); 
+      const [activeChannelId, setActiveChannelId] = useState(null);
+      const [activeVoiceChannelId, setActiveVoiceChannelId] = useState(null);
+
+      const [messageInput, setMessageInput] = useState('');
+      
+      const [showCreateServerModal, setShowCreateServerModal] = useState(false);
+      const [serverActionTab, setServerActionTab] = useState('create');
+      const [newServerName, setNewServerName] = useState('');
+      const [joinServerId, setJoinServerId] = useState('');
+      const [joinServerMessage, setJoinServerMessage] = useState({ type: '', text: '' });
+
+      const [showCreateChannelModal, setShowCreateChannelModal] = useState(false);
+      const [newChannelName, setNewChannelName] = useState('');
+      const [newChannelType, setNewChannelType] = useState('text');
+      
+      const [isMuted, setIsMuted] = useState(false);
+      const [isScreenSharing, setIsScreenSharing] = useState(false);
+      const [mediaError, setMediaError] = useState(''); // EKRAN PAYLAŞIMI HATA STATE'İ
+      const videoRef = useRef(null);
+      const streamRef = useRef(null);
+
+      const [attachment, setAttachment] = useState(null);
+      const [attachmentName, setAttachmentName] = useState('');
+      const [attachmentType, setAttachmentType] = useState('');
+      const [chatError, setChatError] = useState('');
+
+      const [showReactionPicker, setShowReactionPicker] = useState(null);
+
+      const [friendsTab, setFriendsTab] = useState('online');
+      const [addFriendInput, setAddFriendInput] = useState('');
+      const [addFriendMessage, setAddFriendMessage] = useState({ type: '', text: '' });
+
+      const [showSettingsModal, setShowSettingsModal] = useState(false);
+      const [editUsername, setEditUsername] = useState('');
+      const [editTag, setEditTag] = useState('');
+      const [editAvatar, setEditAvatar] = useState('');
+      const [editAboutMe, setEditAboutMe] = useState('');
+      const [editStatus, setEditStatus] = useState('online');
+      const [settingsError, setSettingsError] = useState('');
+
+      const [showServerSettingsModal, setShowServerSettingsModal] = useState(false);
+      const [serverSettingsTab, setServerSettingsTab] = useState('overview');
+      const [editServerName, setEditServerName] = useState('');
+      const [editServerIcon, setEditServerIcon] = useState('');
+      const [serverRoles, setServerRoles] = useState([]);
+      const [newRoleName, setNewRoleName] = useState('');
+      const [newRoleColor, setNewRoleColor] = useState('#3b82f6');
+      const [serverSettingsError, setServerSettingsError] = useState('');
+      const [copySuccessText, setCopySuccessText] = useState('Kopyala');
+
+      const messagesEndRef = useRef(null);
+
+      // --- 1. KİMLİK DOĞRULAMA (FIREBASE INIT) ---
+      useEffect(() => {
+        const initAuth = async () => {
+          try {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+              await auth.signInWithCustomToken(__initial_auth_token);
+            } else {
+              await auth.signInAnonymously();
+            }
+          } catch (error) {
+            console.error("Firebase bağlantı hatası:", error);
+          }
+        };
+        initAuth();
+
+        const unsubscribe = auth.onAuthStateChanged((user) => {
+          setAuthUser(user);
+          setIsAuthReady(true);
+        });
+
+        return () => unsubscribe();
+      }, []);
+
+      // --- 2. VERİ ÇEKME (GERÇEK ZAMANLI) ---
+      useEffect(() => {
+        if (!authUser) return;
+
+        const usersUnsub = usersRef.onSnapshot((snap) => {
+          const usersData = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          setUsers(usersData);
+          
+          if (!isLoggedIn) {
+            const myProfile = usersData.find(u => u.id === authUser.uid);
+            if (myProfile) {
+              setCurrentUserProfile(myProfile);
+              setIsLoggedIn(true);
+            }
+          }
+        }, console.error);
+
+        const serversUnsub = serversRef.onSnapshot((snap) => {
+          setServers(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        }, console.error);
+
+        const channelsUnsub = channelsRef.onSnapshot((snap) => {
+          setChannels(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        }, console.error);
+
+        const messagesUnsub = messagesRef.onSnapshot((snap) => {
+          setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        }, console.error);
+
+        return () => {
+          usersUnsub();
+          serversUnsub();
+          channelsUnsub();
+          messagesUnsub();
+        };
+      }, [authUser, isLoggedIn]);
+
+      useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, [messages, activeChannelId]);
+
+      useEffect(() => {
+        if (isScreenSharing && videoRef.current && streamRef.current) {
+          videoRef.current.srcObject = streamRef.current;
+        }
+      }, [isScreenSharing]);
+
+      useEffect(() => {
+        if (activeServerId !== '@me') {
+          const serverChannels = channels.filter(c => c.serverId === activeServerId && c.type === 'text');
+          if (serverChannels.length > 0 && !serverChannels.find(c => c.id === activeChannelId)) {
+            setActiveChannelId(serverChannels[0].id);
+          } else if (serverChannels.length === 0) {
+            setActiveChannelId(null);
+          }
+        }
+      }, [activeServerId, channels]);
+
+      // --- 3. KAYIT VE GİRİŞ İŞLEMLERİ ---
+      const handleRegister = async (e) => {
+        e.preventDefault();
+        setAuthError('');
+        if (!regUsername.trim() || !regTag.trim() || !regEmail.trim() || !regPassword.trim()) {
+          setAuthError('Lütfen tüm alanları doldurun.');
+          return;
+        }
+        
+        if (users.find(u => u.email === regEmail)) {
+          setAuthError('Bu e-posta adresi zaten kullanılıyor.');
+          return;
+        }
+        if (users.find(u => u.username === regUsername && u.tag === regTag)) {
+          setAuthError('Bu Kullanıcı Adı ve Etiket kombinasyonu zaten alınmış.');
+          return;
+        }
+
+        const newProfile = {
+          id: authUser.uid,
+          username: regUsername.trim(),
+          tag: regTag.trim().replace('#', ''),
+          email: regEmail.trim(),
+          password: regPassword,
+          avatar: `https://api.dicebear.com/7.x/identicon/svg?seed=${regUsername}${regTag}`,
+          status: 'online',
+          isScreenSharing: false,
+          joinedAt: Date.now()
+        };
+
+        try {
+          await usersRef.doc(authUser.uid).set(newProfile);
+          setCurrentUserProfile(newProfile);
+          setIsLoggedIn(true);
+        } catch (err) {
+          setAuthError('Kayıt olurken bir hata oluştu.');
+        }
+      };
+
+      const handleLogin = (e) => {
+        e.preventDefault();
+        setAuthError('');
+        const user = users.find(u => u.email === loginEmail && u.password === loginPassword);
+        
+        if (user) {
+          setCurrentUserProfile(user);
+          setIsLoggedIn(true);
+        } else {
+          setAuthError('E-posta veya şifre hatalı.');
+        }
+      };
+
+      const handleLogout = () => {
+        setCurrentUserProfile(null);
+        setIsLoggedIn(false);
+        setLoginPassword('');
+        setShowSettingsModal(false);
+        if (isScreenSharing) toggleScreenShare();
+      };
+
+      // --- AYARLAR / PROFİL GÜNCELLEME ---
+      const handleUpdateProfile = async (e) => {
+        e.preventDefault();
+        setSettingsError('');
+        
+        if (!editUsername.trim() || !editTag.trim() || !editAvatar.trim()) {
+          setSettingsError('Lütfen tüm alanları doldurun.');
+          return;
+        }
+
+        const isTaken = users.find(u => u.id !== currentUserProfile.id && u.username === editUsername && u.tag === editTag);
+        if (isTaken) {
+          setSettingsError('Bu Kullanıcı Adı ve Etiket kombinasyonu zaten kullanımda.');
+          return;
+        }
+
+        try {
+          await usersRef.doc(currentUserProfile.id).update({
+            username: editUsername.trim(),
+            tag: editTag.trim().replace(/[^0-9]/g, ''),
+            avatar: editAvatar.trim(),
+            aboutMe: editAboutMe.trim(),
+            status: editStatus
+          });
+          setShowSettingsModal(false);
+        } catch (err) {
+          setSettingsError('Profil güncellenirken bir hata oluştu.');
+        }
+      };
+
+      const generateRandomAvatar = () => {
+        const randomSeed = Math.random().toString(36).substring(7);
+        setEditAvatar(`https://api.dicebear.com/7.x/identicon/svg?seed=${randomSeed}`);
+      };
+
+      // --- SUNUCU AYARLARI ---
+      const handleUpdateServer = async (e) => {
+        e.preventDefault();
+        setServerSettingsError('');
+        
+        if (!editServerName.trim()) {
+          setServerSettingsError('Sunucu adı boş olamaz.');
+          return;
+        }
+
+        try {
+          await serversRef.doc(activeServerId).update({
+            name: editServerName.trim(),
+            icon: editServerIcon || activeServer?.icon,
+            roles: serverRoles
+          });
+          setShowServerSettingsModal(false);
+        } catch (err) {
+          setServerSettingsError('Sunucu güncellenirken bir hata oluştu.');
+        }
+      };
+
+      const handleAddRole = () => {
+        if (!newRoleName.trim()) return;
+        const newRole = { id: Date.now().toString(), name: newRoleName.trim(), color: newRoleColor };
+        setServerRoles([...serverRoles, newRole]);
+        setNewRoleName('');
+      };
+
+      const handleDeleteRole = (roleId) => {
+        setServerRoles(serverRoles.filter(r => r.id !== roleId));
+      };
+
+      const copyInviteToClipboard = () => {
+        const el = document.createElement('textarea');
+        el.value = activeServer?.id || '';
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+        
+        setCopySuccessText('Kopyalandı!');
+        setTimeout(() => setCopySuccessText('Kopyala'), 2000);
+      };
+
+      // --- ARKADAŞLIK İŞLEMLERİ ---
+      const handleSendFriendRequest = async (e) => {
+        e.preventDefault();
+        setAddFriendMessage({ type: '', text: '' });
+        if (!addFriendInput.trim() || !currentUserProfile) return;
+
+        const [username, tag] = addFriendInput.split('#');
+        if (!username || !tag) {
+          setAddFriendMessage({ type: 'error', text: 'Lütfen KullanıcıAdı#Etiket formatında girin (Örn: Kahraman#1234).' });
+          return;
+        }
+
+        const targetUser = users.find(u => u.username.toLowerCase() === username.toLowerCase() && u.tag === tag);
+        
+        if (!targetUser) {
+          setAddFriendMessage({ type: 'error', text: 'Hm, işe yaramadı. Kullanıcı adını ve etiketini doğru yazdığından emin ol.' });
+          return;
+        }
+        if (targetUser.id === currentUserProfile.id) {
+          setAddFriendMessage({ type: 'error', text: 'Kendine arkadaşlık isteği gönderemezsin.' });
+          return;
+        }
+        if (currentUserProfile.friends?.includes(targetUser.id)) {
+          setAddFriendMessage({ type: 'error', text: 'Bu kullanıcı zaten arkadaşın.' });
+          return;
+        }
+        if (targetUser.friendRequests?.includes(currentUserProfile.id)) {
+          setAddFriendMessage({ type: 'success', text: 'Arkadaşlık isteği zaten gönderilmiş.' });
+          return;
+        }
+
+        try {
+          await usersRef.doc(targetUser.id).update({
+            friendRequests: firebase.firestore.FieldValue.arrayUnion(currentUserProfile.id)
+          });
+          setAddFriendMessage({ type: 'success', text: `${targetUser.username} kullanıcısına arkadaşlık isteği gönderildi!` });
+          setAddFriendInput('');
+        } catch (err) {
+          setAddFriendMessage({ type: 'error', text: 'İstek gönderilirken bir hata oluştu.' });
+        }
+      };
+
+      const handleAcceptFriendRequest = async (senderId) => {
+        try {
+          await usersRef.doc(currentUserProfile.id).update({
+            friendRequests: firebase.firestore.FieldValue.arrayRemove(senderId),
+            friends: firebase.firestore.FieldValue.arrayUnion(senderId)
+          });
+          await usersRef.doc(senderId).update({
+            friends: firebase.firestore.FieldValue.arrayUnion(currentUserProfile.id)
+          });
+        } catch (err) {
+          console.error("Kabul ederken hata:", err);
+        }
+      };
+
+      const handleDeclineFriendRequest = async (senderId) => {
+        try {
+          await usersRef.doc(currentUserProfile.id).update({
+            friendRequests: firebase.firestore.FieldValue.arrayRemove(senderId)
+          });
+        } catch (err) {
+          console.error("Reddederken hata:", err);
+        }
+      };
+
+      // --- 4. UYGULAMA İÇİ İŞLEMLER ---
+      const handleCreateServer = async (e) => {
+        e.preventDefault();
+        if (!newServerName.trim() || !currentUserProfile) return;
+
+        const defaultRoles = [{ id: 'everyone', name: '@everyone', color: '#94a3b8' }];
+
+        const serverDoc = await serversRef.add({
+          name: newServerName,
+          ownerId: currentUserProfile.id,
+          createdAt: Date.now(),
+          icon: `https://api.dicebear.com/7.x/initials/svg?seed=${newServerName}&backgroundColor=2563eb`,
+          roles: defaultRoles,
+          members: [currentUserProfile.id]
+        });
+
+        await channelsRef.add({
+          serverId: serverDoc.id, name: 'genel', type: 'text', createdAt: Date.now()
+        });
+        await channelsRef.add({
+          serverId: serverDoc.id, name: 'Genel Ses', type: 'voice', createdAt: Date.now()
+        });
+
+        setNewServerName('');
+        setShowCreateServerModal(false);
+        setActiveServerId(serverDoc.id);
+      };
+
+      const handleJoinServer = async (e) => {
+        e.preventDefault();
+        setJoinServerMessage({ type: '', text: '' });
+        if (!joinServerId.trim() || !currentUserProfile) return;
+
+        const serverToJoin = servers.find(s => s.id === joinServerId.trim());
+        
+        if (!serverToJoin) {
+          setJoinServerMessage({ type: 'error', text: 'Bu Davet ID ile bir sunucu bulunamadı.' });
+          return;
+        }
+
+        if (serverToJoin.members?.includes(currentUserProfile.id) || serverToJoin.ownerId === currentUserProfile.id) {
+          setJoinServerMessage({ type: 'error', text: 'Zaten bu sunucuya üyesin.' });
+          return;
+        }
+
+        try {
+          await serversRef.doc(serverToJoin.id).update({
+            members: firebase.firestore.FieldValue.arrayUnion(currentUserProfile.id)
+          });
+          setJoinServerMessage({ type: 'success', text: 'Sunucuya başarıyla katıldın!' });
+          setTimeout(() => {
+            setShowCreateServerModal(false);
+            setActiveServerId(serverToJoin.id);
+            setJoinServerId('');
+            setJoinServerMessage({ type: '', text: '' });
+            setServerActionTab('create');
+          }, 1000);
+        } catch (err) {
+          setJoinServerMessage({ type: 'error', text: 'Sunucuya katılırken bir hata oluştu.' });
+        }
+      };
+
+      const handleCreateChannel = async (e) => {
+        e.preventDefault();
+        if (!newChannelName.trim() || !currentUserProfile || activeServerId === '@me') return;
+
+        await channelsRef.add({
+          serverId: activeServerId,
+          name: newChannelName.toLowerCase().replace(/\s+/g, '-'),
+          type: newChannelType,
+          createdAt: Date.now()
+        });
+
+        setNewChannelName('');
+        setShowCreateChannelModal(false);
+      };
+
+      const handleSendMessage = async (e) => {
+        e.preventDefault();
+        if ((!messageInput.trim() && !attachment) || !currentUserProfile || !activeChannelId || activeServerId === '@me') return;
+
+        const messageData = {
+          channelId: activeChannelId,
+          text: messageInput.trim(),
+          senderId: currentUserProfile.id,
+          timestamp: Date.now()
+        };
+
+        if (attachment) {
+          messageData.fileUrl = attachment;
+          messageData.fileName = attachmentName;
+          messageData.fileType = attachmentType;
+          messageData.isFile = true;
+        }
+
+        await messagesRef.add(messageData);
+
+        setMessageInput('');
+        setAttachment(null);
+        setAttachmentName('');
+        setAttachmentType('');
+      };
+
+      const handleReaction = async (messageId, emoji) => {
+        const msg = messages.find(m => m.id === messageId);
+        if (!msg || !currentUserProfile) return;
+
+        let newReactions = msg.reactions ? { ...msg.reactions } : {};
+        let usersWhoReacted = newReactions[emoji] ? [...newReactions[emoji]] : [];
+
+        if (usersWhoReacted.includes(currentUserProfile.id)) {
+          usersWhoReacted = usersWhoReacted.filter(id => id !== currentUserProfile.id);
+          if (usersWhoReacted.length === 0) {
+            delete newReactions[emoji];
+          } else {
+            newReactions[emoji] = usersWhoReacted;
+          }
+        } else {
+          newReactions[emoji] = [...usersWhoReacted, currentUserProfile.id];
+        }
+
+        try {
+          await messagesRef.doc(messageId).update({
+            reactions: newReactions
+          });
+        } catch (err) {
+          console.error("Tepki eklenemedi:", err);
+        }
+        setShowReactionPicker(null);
+      };
+
+      const handleChatFileSelect = (e) => {
+        const file = e.target.files[0];
+        if (file) {
+          if (file.size > 524288) { 
+            setChatError('Veritabanı sınırı için dosya 500KB\'dan küçük olmalıdır.'); 
+            setTimeout(() => setChatError(''), 4000);
+            return; 
+          }
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            setAttachment(reader.result);
+            setAttachmentName(file.name);
+            setAttachmentType(file.type);
+          };
+          reader.readAsDataURL(file);
+        }
+        e.target.value = null;
+      };
+
+      const playSound = (type) => {
+        try {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContext) return;
+          const ctx = new AudioContext();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+
+          if (type === 'join') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(440, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.05, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
+            osc.start(ctx.currentTime);
+            osc.stop(ctx.currentTime + 0.15);
+          } else if (type === 'leave') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.05, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
+            osc.start(ctx.currentTime);
+            osc.stop(ctx.currentTime + 0.15);
+          }
+        } catch (e) {
+          console.error("Ses çalınamadı", e);
+        }
+      };
+
+      const toggleScreenShare = async () => {
+        if (!currentUserProfile) return;
+
+        if (isScreenSharing) {
+          if (streamRef.current) {
+            streamRef.current.getTracks().forEach(track => track.stop());
+            streamRef.current = null;
+          }
+          setIsScreenSharing(false);
+          try {
+            await usersRef.doc(currentUserProfile.id).update({ isScreenSharing: false });
+          } catch(e) {}
+        } else {
+          try {
+            const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+            streamRef.current = stream;
+            setIsScreenSharing(true);
+            
+            try {
+              await usersRef.doc(currentUserProfile.id).update({ isScreenSharing: true });
+            } catch(e) {}
+
+            stream.getVideoTracks()[0].onended = async () => {
+              setIsScreenSharing(false);
+              streamRef.current = null;
+              try {
+                await usersRef.doc(currentUserProfile.id).update({ isScreenSharing: false });
+              } catch(e) {}
+            };
+          } catch (err) {
+            console.error("Ekran paylaşımı başlatılamadı:", err);
+            setMediaError("Bu önizleme ortamında ekran paylaşımı güvenlik politikası nedeniyle desteklenmiyor.");
+            setTimeout(() => setMediaError(''), 5000);
+          }
+        }
+      };
+
+      const toggleVoiceChannel = (channelId) => {
+        if (activeVoiceChannelId === channelId) {
+          playSound('leave');
+          setActiveVoiceChannelId(null);
+          if (isScreenSharing) toggleScreenShare();
+        } else {
+          playSound('join');
+          setActiveVoiceChannelId(channelId);
+        }
+      };
+
+      const activeServer = servers.find(s => s.id === activeServerId);
+      const activeChannel = channels.find(c => c.id === activeChannelId);
+      
+      const currentServerChannels = channels.filter(c => c.serverId === activeServerId);
+      const textChannels = currentServerChannels.filter(c => c.type === 'text');
+      const voiceChannels = currentServerChannels.filter(c => c.type === 'voice');
+      
+      const currentMessages = messages
+        .filter(m => m.channelId === activeChannelId)
+        .sort((a, b) => a.timestamp - b.timestamp);
+
+      const formatTime = (ts) => {
+        const d = new Date(ts);
+        return d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      };
+
+      if (!isAuthReady) {
+        return <div className="flex items-center justify-center h-screen bg-[#0a0f1c] text-blue-400 font-bold text-xl">Bağlanıyor...</div>;
+      }
+
+      if (!isLoggedIn) {
+        return (
+          <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#0a0f1c] font-sans">
+            <div className="absolute inset-0 z-0">
+              <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-blue-600/20 blur-[120px]"></div>
+              <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] rounded-full bg-indigo-600/20 blur-[120px]"></div>
+            </div>
+
+            <div className="relative z-10 w-full max-w-md p-8 bg-[#111828]/80 backdrop-blur-xl border border-[#1e293b] rounded-2xl shadow-2xl">
+              <div className="flex justify-center mb-6">
+                <div className="w-16 h-16 bg-blue-600 rounded-2xl flex items-center justify-center shadow-lg shadow-blue-600/30">
+                  <i className="ph-fill ph-compass text-[36px] text-white"></i>
+                </div>
+              </div>
+              
+              <h2 className="text-2xl font-bold text-white text-center mb-2">
+                {authMode === 'login' ? 'Tekrar Hoş Geldin!' : 'Aramıza Katıl'}
+              </h2>
+              <p className="text-slate-400 text-center text-sm mb-8">
+                {authMode === 'login' ? "Seni yeniden görmek harika." : "Yeni nesil mavimsi iletişime adım at."}
+              </p>
+
+              {authError && (
+                <div className="bg-red-500/10 border border-red-500/50 text-red-400 text-sm p-3 rounded-lg mb-6 text-center">
+                  {authError}
+                </div>
+              )}
+
+              {authMode === 'login' ? (
+                <form onSubmit={handleLogin} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">E-Posta</label>
+                    <div className="relative">
+                      <i className="ph-fill ph-envelope absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg"></i>
+                      <input 
+                        type="email" 
+                        value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)}
+                        className="w-full bg-[#0a0f1c] text-slate-200 p-3 pl-10 rounded-lg border border-[#1e293b] focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
+                        placeholder="mail@ornek.com" required
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Şifre</label>
+                    <div className="relative">
+                      <i className="ph-fill ph-lock-key absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg"></i>
+                      <input 
+                        type="password" 
+                        value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)}
+                        className="w-full bg-[#0a0f1c] text-slate-200 p-3 pl-10 rounded-lg border border-[#1e293b] focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
+                        placeholder="••••••••" required
+                      />
+                    </div>
+                  </div>
+                  <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition-colors mt-4 shadow-lg shadow-blue-600/20">
+                    Giriş Yap
+                  </button>
+                  <div className="text-center mt-4">
+                    <span className="text-slate-400 text-sm">Hesabın yok mu? </span>
+                    <button type="button" onClick={() => {setAuthMode('register'); setAuthError('');}} className="text-blue-500 hover:text-blue-400 text-sm font-semibold transition-colors">
+                      Kayıt Ol
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleRegister} className="space-y-4">
+                  <div className="flex gap-3">
+                    <div className="flex-1">
+                      <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Kullanıcı Adı</label>
+                      <div className="relative">
+                        <i className="ph-fill ph-user absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg"></i>
+                        <input 
+                          type="text" 
+                          value={regUsername} onChange={(e) => setRegUsername(e.target.value)}
+                          className="w-full bg-[#0a0f1c] text-slate-200 p-3 pl-10 rounded-lg border border-[#1e293b] focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
+                          placeholder="Kahraman" required
+                        />
+                      </div>
+                    </div>
+                    <div className="w-28">
+                      <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Etiket</label>
+                      <div className="relative">
+                        <i className="ph-bold ph-at absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg"></i>
+                        <input 
+                          type="text" 
+                          maxLength="4"
+                          value={regTag} onChange={(e) => setRegTag(e.target.value.replace(/[^0-9]/g, ''))}
+                          className="w-full bg-[#0a0f1c] text-slate-200 p-3 pl-9 rounded-lg border border-[#1e293b] focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
+                          placeholder="1234" required
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">E-Posta</label>
+                    <div className="relative">
+                      <i className="ph-fill ph-envelope absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg"></i>
+                      <input 
+                        type="email" 
+                        value={regEmail} onChange={(e) => setRegEmail(e.target.value)}
+                        className="w-full bg-[#0a0f1c] text-slate-200 p-3 pl-10 rounded-lg border border-[#1e293b] focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
+                        placeholder="mail@ornek.com" required
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Şifre</label>
+                    <div className="relative">
+                      <i className="ph-fill ph-lock-key absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg"></i>
+                      <input 
+                        type="password" 
+                        value={regPassword} onChange={(e) => setRegPassword(e.target.value)}
+                        className="w-full bg-[#0a0f1c] text-slate-200 p-3 pl-10 rounded-lg border border-[#1e293b] focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
+                        placeholder="Güçlü bir şifre" required
+                      />
+                    </div>
+                  </div>
+                  <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition-colors mt-4 shadow-lg shadow-blue-600/20">
+                    Hesabımı Oluştur
+                  </button>
+                  <div className="text-center mt-4">
+                    <span className="text-slate-400 text-sm">Zaten bir hesabın var mı? </span>
+                    <button type="button" onClick={() => {setAuthMode('login'); setAuthError('');}} className="text-blue-500 hover:text-blue-400 text-sm font-semibold transition-colors">
+                      Giriş Yap
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="flex h-screen w-full bg-[#172033] text-slate-200 font-sans overflow-hidden relative">
+          
+          {/* EKRAN PAYLAŞIMI HATA MESAJI */}
+          {mediaError && (
+            <div className="absolute top-6 left-1/2 -translate-x-1/2 bg-red-500 text-white px-4 py-3 rounded-lg shadow-xl z-50 font-medium text-sm flex items-center gap-2 backdrop-blur-sm border border-red-400">
+              <i className="ph-fill ph-warning-circle text-[20px]"></i>
+              {mediaError}
+            </div>
+          )}
+
+          {isScreenSharing && (
+            <div className="absolute bottom-20 right-8 w-72 h-44 bg-black rounded-lg border border-[#1e293b] shadow-2xl overflow-hidden z-40 group transition-all">
+               <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+               <div className="absolute top-2 left-2 bg-red-500 text-white text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider shadow-sm flex items-center gap-1">
+                 <div className="w-1.5 h-1.5 bg-white rounded-full animate-pulse"></div>
+                 Yayında
+               </div>
+               <button onClick={toggleScreenShare} className="absolute inset-0 bg-black/70 text-white opacity-0 group-hover:opacity-100 flex items-center justify-center font-bold transition-opacity backdrop-blur-sm">
+                 Yayını Durdur
+               </button>
+            </div>
+          )}
+
+          {/* SOL KENAR ÇUBUĞU */}
+          <div className="w-[72px] bg-[#0a0f1c] flex flex-col items-center py-3 gap-2 flex-shrink-0 z-10 overflow-y-auto custom-scrollbar border-r border-[#1e293b]">
+            <button 
+              onClick={() => setActiveServerId('@me')}
+              className={`w-12 h-12 rounded-[24px] hover:rounded-[16px] transition-all duration-200 flex items-center justify-center relative group
+                ${activeServerId === '@me' ? 'bg-blue-600 text-white rounded-[16px] shadow-lg shadow-blue-600/20' : 'bg-[#1e293b] text-slate-300 hover:bg-blue-600 hover:text-white'}
+              `}
+            >
+              <i className="ph-fill ph-compass text-[28px]"></i>
+              {activeServerId === '@me' && <div className="absolute -left-3 top-1/2 -translate-y-1/2 w-2 h-10 bg-white rounded-r-lg shadow-md"></div>}
+            </button>
+
+            <div className="w-8 h-[2px] bg-[#1e293b] rounded-full my-1"></div>
+
+            {servers.filter(server => server.ownerId === currentUserProfile?.id || server.members?.includes(currentUserProfile?.id)).map(server => (
+              <button 
+                key={server.id}
+                onClick={() => setActiveServerId(server.id)}
+                className="relative group w-12 h-12 flex items-center justify-center"
+              >
+                <img 
+                  src={server.icon} 
+                  alt={server.name} 
+                  className={`w-12 h-12 transition-all duration-200 object-cover
+                    ${activeServerId === server.id ? 'rounded-[16px]' : 'rounded-[24px] group-hover:rounded-[16px]'}
+                  `} 
+                />
+                {activeServerId === server.id && <div className="absolute -left-3 top-1/2 -translate-y-1/2 w-2 h-10 bg-white rounded-r-lg"></div>}
+                {activeServerId !== server.id && <div className="absolute -left-3 top-1/2 -translate-y-1/2 w-2 h-0 bg-white rounded-r-lg transition-all duration-200 group-hover:h-5"></div>}
+                
+                <div className="absolute left-16 bg-[#0a0f1c] border border-[#1e293b] text-white text-sm font-semibold px-3 py-1 rounded-md opacity-0 group-hover:opacity-100 pointer-events-none whitespace-nowrap z-50 shadow-xl">
+                  {server.name}
+                </div>
+              </button>
+            ))}
+
+            <button 
+              onClick={() => setShowCreateServerModal(true)}
+              className="w-12 h-12 rounded-[24px] hover:rounded-[16px] bg-[#1e293b] text-emerald-400 hover:bg-emerald-500 hover:text-white transition-all duration-200 flex items-center justify-center group"
+            >
+              <i className="ph-bold ph-plus text-[24px]"></i>
+              <div className="absolute left-16 bg-[#0a0f1c] border border-[#1e293b] text-white text-sm font-semibold px-3 py-1 rounded-md opacity-0 group-hover:opacity-100 pointer-events-none whitespace-nowrap z-50 shadow-xl">
+                Sunucu Ekle / Katıl
+              </div>
+            </button>
+          </div>
+
+          {/* İKİNCİ KENAR ÇUBUĞU */}
+          <div className="w-[240px] bg-[#111828] flex flex-col flex-shrink-0 z-0 border-r border-[#1e293b]">
+            
+            {activeServerId === '@me' ? (
+              <>
+                <div className="h-12 border-b border-[#1e293b] flex items-center px-4 shadow-sm bg-[#0a0f1c]/50">
+                  <button className="w-full bg-[#0a0f1c] text-slate-400 text-sm text-left px-3 py-1.5 rounded-md hover:bg-[#1e293b] transition-colors border border-[#1e293b]">
+                    Sohbet ara...
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-2 custom-scrollbar">
+                  <button className="w-full flex items-center gap-3 px-3 py-2 rounded-md bg-[#1e293b] text-white mb-1 shadow-sm">
+                    <i className="ph-fill ph-users text-[20px] text-blue-400"></i>
+                    <span className="font-medium">Arkadaşlar</span>
+                  </button>
+                  
+                  <div className="flex items-center justify-between px-2 mt-4 mb-2 hover:text-slate-200 text-slate-400">
+                    <span className="text-xs font-bold uppercase tracking-wider">Direkt Mesajlar</span>
+                    <i className="ph-bold ph-plus text-[16px] cursor-pointer hover:text-white"></i>
+                  </div>
+                  
+                  <div className="space-y-1">
+                    {users.filter(u => currentUserProfile.friends?.includes(u.id)).map(u => (
+                      <button key={u.id} className="w-full flex items-center gap-3 px-2 py-1.5 rounded-md hover:bg-[#1e293b] text-slate-300 hover:text-white group transition-colors">
+                        <div className="relative">
+                          <img src={u.avatar} alt="Avatar" className="w-8 h-8 rounded-full bg-[#0a0f1c]" />
+                          <div className={`absolute bottom-0 right-0 w-3 h-3 border-2 border-[#111828] rounded-full ${u.status === 'dnd' ? 'bg-red-500' : u.status === 'idle' ? 'bg-yellow-500' : u.status === 'offline' ? 'bg-slate-500' : 'bg-emerald-500'}`}></div>
+                        </div>
+                        <div className="flex flex-col text-left leading-tight">
+                          <span className="font-medium text-sm truncate">{u.username}</span>
+                          <span className="text-[10px] text-slate-500">#{u.tag}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <header 
+                  className="h-12 border-b border-[#1e293b] flex items-center justify-between px-4 shadow-sm hover:bg-[#1e293b] cursor-pointer transition-colors bg-[#0a0f1c]/50"
+                  onClick={() => {
+                    if (activeServer?.ownerId === currentUserProfile?.id) {
+                      setEditServerName(activeServer.name);
+                      setEditServerIcon(activeServer.icon);
+                      setServerRoles(activeServer.roles || [{ id: 'everyone', name: '@everyone', color: '#94a3b8' }]);
+                      setServerSettingsTab('overview');
+                      setServerSettingsError('');
+                      setShowServerSettingsModal(true);
+                    }
+                  }}
+                  title={activeServer?.ownerId === currentUserProfile?.id ? "Sunucu Ayarlarını Düzenle" : ""}
+                >
+                  <h1 className="font-bold text-white truncate drop-shadow-sm">{activeServer?.name}</h1>
+                  {activeServer?.ownerId === currentUserProfile?.id ? <i className="ph-fill ph-gear text-[18px] text-slate-400 hover:text-white transition-colors"></i> : <i className="ph-bold ph-caret-down text-[20px] text-slate-400"></i>}
+                </header>
+
+                <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
+                  <div className="mt-2 mb-1">
+                    <div className="flex items-center justify-between px-1 group cursor-pointer text-slate-400 hover:text-slate-200">
+                      <div className="flex items-center gap-1">
+                        <i className="ph-bold ph-caret-down text-[12px]"></i>
+                        <span className="text-[11px] font-bold uppercase tracking-wider">Metin Kanalları</span>
+                      </div>
+                      <i className="ph-bold ph-plus text-[16px] opacity-0 group-hover:opacity-100 hover:text-white" onClick={(e) => { e.stopPropagation(); setNewChannelType('text'); setShowCreateChannelModal(true); }}></i>
+                    </div>
+                    
+                    <div className="mt-1.5 space-y-1">
+                      {textChannels.map(channel => (
+                        <button 
+                          key={channel.id}
+                          onClick={() => setActiveChannelId(channel.id)}
+                          className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md group transition-all
+                            ${activeChannelId === channel.id ? 'bg-blue-600/10 text-blue-400 font-semibold' : 'text-slate-400 hover:bg-[#1e293b] hover:text-slate-200'}
+                          `}
+                        >
+                          <i className={`ph-bold ph-hash text-[18px] ${activeChannelId === channel.id ? 'text-blue-500' : 'text-slate-500'}`}></i>
+                          <span className="truncate">{channel.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-6 mb-1">
+                    <div className="flex items-center justify-between px-1 group cursor-pointer text-slate-400 hover:text-slate-200">
+                      <div className="flex items-center gap-1">
+                        <i className="ph-bold ph-caret-down text-[12px]"></i>
+                        <span className="text-[11px] font-bold uppercase tracking-wider">Ses Kanalları</span>
+                      </div>
+                      <i className="ph-bold ph-plus text-[16px] opacity-0 group-hover:opacity-100 hover:text-white" onClick={(e) => { e.stopPropagation(); setNewChannelType('voice'); setShowCreateChannelModal(true); }}></i>
+                    </div>
+                    
+                    <div className="mt-1.5 space-y-1">
+                      {voiceChannels.map(channel => (
+                        <div key={channel.id} className="flex flex-col">
+                          <button 
+                            onClick={() => toggleVoiceChannel(channel.id)}
+                            className={`w-full flex items-center justify-between px-2 py-1.5 rounded-md group transition-all
+                              ${activeVoiceChannelId === channel.id ? 'bg-emerald-500/10 text-emerald-400 font-semibold' : 'text-slate-400 hover:bg-[#1e293b] hover:text-slate-200'}
+                            `}
+                          >
+                            <div className="flex items-center gap-2 truncate">
+                              <i className={`ph-fill ph-speaker-high text-[18px] ${activeVoiceChannelId === channel.id ? 'text-emerald-500' : 'text-slate-500'}`}></i>
+                              <span className="truncate">{channel.name}</span>
+                            </div>
+                          </button>
+                          
+                          {activeVoiceChannelId === channel.id && currentUserProfile && (
+                            <div className="pl-8 py-1.5 pr-2 flex flex-col gap-1.5 border-l-2 border-[#1e293b] ml-4 mt-1">
+                              <div className="flex items-center gap-2 px-2 py-1 hover:bg-[#1e293b] rounded-md cursor-pointer group">
+                                <img src={currentUserProfile.avatar} alt="Avatar" className="w-6 h-6 rounded-full border border-emerald-500/50" />
+                                <span className="text-sm text-slate-300 group-hover:text-white truncate flex-1">{currentUserProfile.username}</span>
+                                {isScreenSharing && <span className="text-[9px] bg-red-500 text-white font-bold px-1 rounded uppercase tracking-wider mr-1">Canlı</span>}
+                                {isMuted && <i className="ph-fill ph-microphone-slash text-[14px] text-red-400 mr-1"></i>}
+                                <div className={`w-2 h-2 rounded-full ${isMuted ? 'bg-slate-500' : 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]'}`}></div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Profil Paneli */}
+            {currentUserProfile && (
+              <div className="h-[60px] bg-[#0a0f1c] flex items-center px-3 justify-between flex-shrink-0 border-t border-[#1e293b]">
+                <button className="flex items-center gap-2.5 hover:bg-[#1e293b] p-1.5 rounded-md -ml-1.5 transition-colors max-w-[130px]">
+                  <div className="relative flex-shrink-0">
+                    <img src={currentUserProfile.avatar} alt="Profil" className="w-9 h-9 rounded-full bg-[#111828]" />
+                    <div className={`absolute bottom-0 right-0 w-3 h-3 border-2 border-[#0a0f1c] rounded-full ${currentUserProfile.status === 'dnd' ? 'bg-red-500' : currentUserProfile.status === 'idle' ? 'bg-yellow-500' : currentUserProfile.status === 'offline' ? 'bg-slate-500' : 'bg-emerald-500'}`}></div>
+                  </div>
+                  <div className="flex flex-col text-left overflow-hidden">
+                    <span className="text-sm font-bold text-white truncate leading-none">{currentUserProfile.username}</span>
+                    <span className="text-[11px] text-slate-400 truncate leading-tight mt-1">#{currentUserProfile.tag}</span>
+                  </div>
+                </button>
+                
+                <div className="flex items-center text-slate-400 gap-1">
+                  <button 
+                    onClick={() => setIsMuted(!isMuted)}
+                    className={`w-8 h-8 flex items-center justify-center rounded-md transition-colors ${isMuted ? 'text-red-400 hover:bg-red-500/20' : 'hover:bg-[#1e293b] hover:text-slate-200'}`}
+                    title={isMuted ? "Sesi Aç" : "Sesi Kapat"}
+                  >
+                    {isMuted ? <i className="ph-fill ph-microphone-slash text-[18px]"></i> : <i className="ph-fill ph-microphone text-[18px]"></i>}
+                  </button>
+                  
+                  {activeVoiceChannelId && (
+                    <button 
+                      onClick={toggleScreenShare}
+                      className={`w-8 h-8 flex items-center justify-center rounded-md transition-colors ${isScreenSharing ? 'text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20' : 'hover:bg-[#1e293b] hover:text-slate-200'}`}
+                      title={isScreenSharing ? "Yayını Durdur" : "Ekranını Paylaş"}
+                    >
+                      <i className="ph-fill ph-monitor text-[18px]"></i>
+                    </button>
+                  )}
+
+                  <button 
+                    onClick={() => {
+                      setEditUsername(currentUserProfile.username);
+                      setEditTag(currentUserProfile.tag);
+                      setEditAvatar(currentUserProfile.avatar);
+                      setEditAboutMe(currentUserProfile.aboutMe || '');
+                      setEditStatus(currentUserProfile.status || 'online');
+                      setSettingsError('');
+                      setShowSettingsModal(true);
+                    }} 
+                    className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-[#1e293b] hover:text-slate-200 transition-colors" 
+                    title="Kullanıcı Ayarları"
+                  >
+                    <i className="ph-fill ph-gear text-[18px]"></i>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* --- ANA SOHBET ALANI --- */}
+          <div className="flex-1 flex flex-col min-w-0 bg-[#172033]">
+            
+            {activeServerId === '@me' ? (
+              <div className="flex-1 flex flex-col">
+                 <header className="h-12 border-b border-[#1e293b] flex items-center px-4 justify-between shadow-sm flex-shrink-0 bg-[#111828]/50">
+                  <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-2 text-white font-bold">
+                      <i className="ph-fill ph-users text-[22px] text-slate-400"></i>
+                      <span>Arkadaşlar</span>
+                    </div>
+                    <div className="w-px h-6 bg-[#1e293b] mx-1"></div>
+                    <div className="flex items-center gap-4 text-slate-300 font-medium text-sm">
+                      <button onClick={() => setFriendsTab('online')} className={`px-3 py-1 rounded-md transition-colors ${friendsTab === 'online' ? 'bg-[#1e293b] text-white' : 'hover:bg-[#1e293b]/50 hover:text-white'}`}>Çevrimiçi</button>
+                      <button onClick={() => setFriendsTab('all')} className={`px-3 py-1 rounded-md transition-colors ${friendsTab === 'all' ? 'bg-[#1e293b] text-white' : 'hover:bg-[#1e293b]/50 hover:text-white'}`}>Tümü</button>
+                      <button onClick={() => setFriendsTab('pending')} className={`px-3 py-1 rounded-md transition-colors flex items-center gap-1 ${friendsTab === 'pending' ? 'bg-[#1e293b] text-white' : 'hover:bg-[#1e293b]/50 hover:text-white'}`}>
+                        Bekleyen 
+                        {currentUserProfile?.friendRequests?.length > 0 && <span className="bg-red-500 text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">{currentUserProfile.friendRequests.length}</span>}
+                      </button>
+                      <button onClick={() => setFriendsTab('add_friend')} className={`px-3 py-1 rounded-md text-sm transition-colors ${friendsTab === 'add_friend' ? 'text-emerald-500 bg-emerald-500/10' : 'bg-emerald-600 text-white hover:bg-emerald-500 shadow-sm shadow-emerald-600/20'}`}>Arkadaş Ekle</button>
+                    </div>
+                  </div>
+                </header>
+                
+                <div className="flex-1 overflow-y-auto p-6 custom-scrollbar">
+                  {friendsTab === 'add_friend' && (
+                    <div>
+                      <h2 className="text-white font-bold text-lg mb-2">Arkadaş Ekle</h2>
+                      <p className="text-slate-400 text-sm mb-4">Arkadaşının Kullanıcı Adı ve Etiketini kullanarak onu ekleyebilirsin.</p>
+                      
+                      <form onSubmit={handleSendFriendRequest} className={`flex items-center bg-[#0a0f1c] border ${addFriendMessage.type === 'error' ? 'border-red-500' : addFriendMessage.type === 'success' ? 'border-emerald-500' : 'border-[#1e293b] focus-within:border-blue-500'} rounded-lg p-2 transition-colors max-w-2xl`}>
+                        <input 
+                          type="text" 
+                          value={addFriendInput}
+                          onChange={(e) => setAddFriendInput(e.target.value)}
+                          placeholder="KullanıcıAdı#1234"
+                          className="flex-1 bg-transparent text-slate-200 px-3 outline-none"
+                        />
+                        <button type="submit" className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-md font-medium text-sm transition-colors disabled:opacity-50" disabled={!addFriendInput.trim()}>
+                          Arkadaşlık İsteği Gönder
+                        </button>
+                      </form>
+                      {addFriendMessage.text && (
+                        <div className={`mt-2 text-sm font-medium ${addFriendMessage.type === 'error' ? 'text-red-400' : 'text-emerald-400'}`}>
+                          {addFriendMessage.text}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {friendsTab === 'pending' && (
+                    <div>
+                      <h2 className="text-slate-400 font-bold text-xs uppercase tracking-wider mb-4 border-b border-[#1e293b] pb-2">Bekleyen — {currentUserProfile?.friendRequests?.length || 0}</h2>
+                      {currentUserProfile?.friendRequests?.length > 0 ? (
+                        <div className="space-y-2">
+                          {currentUserProfile.friendRequests.map(reqId => {
+                            const sender = users.find(u => u.id === reqId);
+                            if (!sender) return null;
+                            return (
+                              <div key={reqId} className="flex items-center justify-between bg-[#111828] hover:bg-[#1e293b] p-3 rounded-lg border border-[#1e293b] group transition-colors border-t border-t-[#1e293b]/50 max-w-3xl">
+                                <div className="flex items-center gap-3">
+                                  <img src={sender.avatar} alt="Avatar" className="w-10 h-10 rounded-full bg-[#0a0f1c]" />
+                                  <div className="flex flex-col">
+                                    <span className="font-semibold text-slate-200">{sender.username}<span className="text-slate-500 font-normal">#{sender.tag}</span></span>
+                                    <span className="text-xs text-slate-400">Gelen Arkadaşlık İsteği</span>
+                                  </div>
+                                </div>
+                                <div className="flex gap-2">
+                                  <button onClick={() => handleAcceptFriendRequest(sender.id)} className="w-9 h-9 rounded-full bg-[#0a0f1c] flex items-center justify-center text-slate-400 hover:text-emerald-400 hover:bg-[#1e293b] transition-colors" title="Kabul Et">
+                                    <i className="ph-bold ph-check text-[20px]"></i>
+                                  </button>
+                                  <button onClick={() => handleDeclineFriendRequest(sender.id)} className="w-9 h-9 rounded-full bg-[#0a0f1c] flex items-center justify-center text-slate-400 hover:text-red-400 hover:bg-[#1e293b] transition-colors" title="Reddet">
+                                    <i className="ph-bold ph-x text-[20px]"></i>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center justify-center pt-20 text-slate-400">
+                          <div className="w-48 h-48 bg-[#1e293b] rounded-full flex items-center justify-center mb-6 shadow-inner">
+                            <i className="ph-fill ph-users text-[64px] text-slate-500/50"></i>
+                          </div>
+                          <p className="text-slate-300 font-medium text-lg">Bekleyen arkadaşlık isteğin yok.</p>
+                          <p className="text-sm mt-2">Burası biraz fazla sessiz...</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(friendsTab === 'online' || friendsTab === 'all') && (
+                    <div>
+                      {(() => {
+                        const friendIds = currentUserProfile?.friends || [];
+                        const friendsList = users.filter(u => friendIds.includes(u.id) && (friendsTab === 'all' || u.status !== 'offline'));
+                        
+                        return (
+                          <>
+                            <h2 className="text-slate-400 font-bold text-xs uppercase tracking-wider mb-4 border-b border-[#1e293b] pb-2">
+                              {friendsTab === 'online' ? 'Çevrimiçi Arkadaşlar' : 'Tüm Arkadaşlar'} — {friendsList.length}
+                            </h2>
+                            {friendsList.length > 0 ? (
+                              <div className="space-y-2">
+                                {friendsList.map(friend => (
+                                  <div key={friend.id} className="flex items-center justify-between bg-[#111828] hover:bg-[#1e293b] p-3 rounded-lg border border-[#1e293b] group transition-colors cursor-pointer border-t border-t-[#1e293b]/50 max-w-3xl">
+                                    <div className="flex items-center gap-3">
+                                      <div className="relative">
+                                        <img src={friend.avatar} alt="Avatar" className="w-10 h-10 rounded-full bg-[#0a0f1c]" />
+                                        <div className={`absolute bottom-0 right-0 w-3 h-3 border-2 border-[#111828] rounded-full ${friend.status === 'dnd' ? 'bg-red-500' : friend.status === 'idle' ? 'bg-yellow-500' : friend.status === 'offline' ? 'bg-slate-500' : 'bg-emerald-500'}`}></div>
+                                      </div>
+                                      <div className="flex flex-col">
+                                        <span className="font-semibold text-slate-200">{friend.username}<span className="text-slate-400 hidden group-hover:inline">#{friend.tag}</span></span>
+                                        <span className="text-xs text-slate-400">
+                                          {friend.status === 'online' ? 'Çevrimiçi' : friend.status === 'idle' ? 'Boşta' : friend.status === 'dnd' ? 'Rahatsız Etmeyin' : 'Çevrimdışı'}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                      <button className="w-9 h-9 rounded-full bg-[#0a0f1c] flex items-center justify-center text-slate-400 hover:text-slate-200 transition-colors border border-[#1e293b]" title="Mesaj Gönder">
+                                        <i className="ph-fill ph-tray text-[18px]"></i>
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="flex flex-col items-center justify-center pt-20 text-slate-400">
+                                <div className="w-48 h-48 bg-[#1e293b] rounded-full flex items-center justify-center mb-6 shadow-inner">
+                                  <i className="ph-fill ph-users text-[64px] text-slate-500/50"></i>
+                                </div>
+                                <p className="text-slate-300 font-medium text-lg">Kimse buralarda değil... Şimdilik.</p>
+                              </div>
+                            )}
+                          </>
+                        )
+                      })()}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : !activeChannelId ? (
+              <div className="flex-1 flex items-center justify-center text-slate-500 flex-col gap-4">
+                <i className="ph-bold ph-hash opacity-20 text-blue-400" style={{fontSize: 64}}></i>
+                <p className="font-medium">Sohbete başlamak için soldan bir metin kanalı seçin.</p>
+              </div>
+            ) : (
+              <>
+                <header className="h-12 border-b border-[#1e293b] flex items-center px-4 justify-between shadow-sm flex-shrink-0 bg-[#111828]/50">
+                  <div className="flex items-center gap-2 text-white font-semibold min-w-0">
+                    <i className="ph-bold ph-hash text-[22px] text-slate-500 flex-shrink-0"></i>
+                    <h3 className="truncate font-bold">{activeChannel?.name}</h3>
+                  </div>
+                  
+                  <div className="flex items-center gap-4 text-slate-400 flex-shrink-0 ml-4">
+                    <button className="hover:text-slate-200"><i className="ph-fill ph-phone text-[20px]"></i></button>
+                    <button className="hover:text-slate-200"><i className="ph-fill ph-video-camera text-[20px]"></i></button>
+                    <button className="hover:text-slate-200"><i className="ph-fill ph-push-pin text-[20px]"></i></button>
+                    <button className="hover:text-slate-200 hidden md:block"><i className="ph-fill ph-users text-[20px]"></i></button>
+                    
+                    <div className="relative hidden md:flex items-center bg-[#0a0f1c] border border-[#1e293b] rounded-md px-2 w-[160px] transition-all focus-within:border-blue-500 focus-within:w-[240px]">
+                      <input 
+                        type="text" 
+                        placeholder="Ara" 
+                        className="bg-transparent border-none focus:outline-none text-sm w-full py-1.5 text-slate-200 placeholder-slate-500"
+                      />
+                      <i className="ph-bold ph-magnifying-glass text-[16px] text-slate-500 absolute right-2"></i>
+                    </div>
+                  </div>
+                </header>
+
+                <div className="flex-1 overflow-y-auto px-4 pt-4 pb-6 flex flex-col gap-1 custom-scrollbar">
+                  <div className="mt-12 mb-6">
+                    <div className="w-[72px] h-[72px] rounded-full bg-blue-600/20 flex items-center justify-center mb-4 border border-blue-500/30">
+                      <i className="ph-bold ph-hash text-[40px] text-blue-400"></i>
+                    </div>
+                    <h1 className="text-3xl font-extrabold text-white mb-2 tracking-tight">#{activeChannel?.name} kanalına hoş geldin!</h1>
+                    <p className="text-slate-400">Burası <strong className="text-slate-200">#{activeChannel?.name}</strong> kanalının başlangıcı.</p>
+                  </div>
+                  
+                  <div className="w-full h-px bg-[#1e293b] my-4"></div>
+
+                  {currentMessages.map((msg, index) => {
+                    const sender = users.find(u => u.id === msg.senderId) || { username: 'Bilinmeyen', tag: '0000', avatar: 'https://api.dicebear.com/7.x/identicon/svg?seed=Unknown' };
+                    const showHeader = index === 0 || currentMessages[index - 1].senderId !== msg.senderId || (msg.timestamp - currentMessages[index - 1].timestamp) > 300000;
+
+                    return (
+                      <div key={msg.id} className={`relative flex gap-4 hover:bg-[#111828]/60 rounded-md -mx-2 px-2 py-0.5 group transition-colors ${showHeader ? 'mt-4' : ''}`}>
+                        
+                        <div className="absolute right-4 -top-3 hidden group-hover:flex items-center bg-[#1e293b] border border-[#334155] rounded-md shadow-sm z-10">
+                          <button 
+                            onClick={() => setShowReactionPicker(prev => prev === msg.id ? null : msg.id)} 
+                            className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-[#334155] rounded-md transition-colors"
+                            title="Tepki Ekle"
+                          >
+                            <i className="ph-fill ph-smiley text-[18px]"></i>
+                          </button>
+                        </div>
+
+                        {showReactionPicker === msg.id && (
+                          <div className="absolute right-12 top-0 bg-[#0a0f1c] border border-[#1e293b] rounded-lg shadow-xl flex gap-1 p-1.5 z-20">
+                            {['👍', '❤️', '😂', '🔥', '🎉', '👀'].map(emoji => (
+                              <button 
+                                key={emoji} 
+                                onClick={() => handleReaction(msg.id, emoji)} 
+                                className="hover:bg-[#1e293b] p-1.5 rounded text-lg transition-colors flex items-center justify-center"
+                              >
+                                {emoji}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {showHeader ? (
+                          <img src={sender.avatar} alt={sender.username} className="w-10 h-10 rounded-full mt-0.5 cursor-pointer bg-[#0a0f1c]" />
+                        ) : (
+                          <div className="w-10 flex items-center justify-center text-[10px] text-slate-500 opacity-0 group-hover:opacity-100 mt-1 select-none font-medium">
+                            {new Date(msg.timestamp).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
+                          </div>
+                        )}
+                        
+                        <div className="flex flex-col w-full min-w-0">
+                          {showHeader && (
+                            <div className="flex items-baseline gap-2">
+                              <span className="font-semibold text-blue-100 hover:underline cursor-pointer">{sender.username}</span>
+                              <span className="text-[11px] text-slate-500 font-medium">{formatTime(msg.timestamp)}</span>
+                            </div>
+                          )}
+                          <div className="text-slate-300 leading-[1.4rem] break-words whitespace-pre-wrap">
+                            {msg.text && <div>{msg.text}</div>}
+                            {msg.isFile && msg.fileType?.startsWith('image/') && (
+                              <div className="mt-2">
+                                <img src={msg.fileUrl} alt={msg.fileName} className="max-w-[300px] max-h-[300px] rounded-lg object-contain bg-[#0a0f1c] border border-[#1e293b]" />
+                              </div>
+                            )}
+                            {msg.isFile && !msg.fileType?.startsWith('image/') && (
+                              <div className="bg-[#0a0f1c] border border-[#1e293b] rounded-lg p-3 mt-2 inline-flex items-center gap-3 w-fit">
+                                <i className="ph-bold ph-paperclip text-[24px] text-slate-400"></i>
+                                <div className="flex flex-col">
+                                  <a href={msg.fileUrl} download={msg.fileName} className="text-blue-400 hover:underline cursor-pointer font-medium text-sm">{msg.fileName}</a>
+                                  <span className="text-xs text-slate-500">Ekli Dosya</span>
+                                </div>
+                              </div>
+                            )}
+
+                            {msg.reactions && Object.keys(msg.reactions).length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 mt-2">
+                                {Object.entries(msg.reactions).map(([emoji, usersArr]) => {
+                                  const hasReacted = usersArr.includes(currentUserProfile?.id);
+                                  return (
+                                    <button
+                                      key={emoji}
+                                      onClick={() => handleReaction(msg.id, emoji)}
+                                      className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md text-sm transition-colors border ${hasReacted ? 'bg-blue-600/20 border-blue-500/50 text-blue-400' : 'bg-[#1e293b]/50 border-[#334155] text-slate-300 hover:border-slate-400'}`}
+                                      title={usersArr.length > 1 ? `${usersArr.length} kişi tepki verdi` : '1 kişi tepki verdi'}
+                                    >
+                                      <span>{emoji}</span>
+                                      <span className="font-semibold text-[11px]">{usersArr.length}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div ref={messagesEndRef} />
+                </div>
+
+                <div className="px-4 pb-6 flex-shrink-0 relative">
+                  {chatError && (
+                    <div className="absolute -top-10 left-4 bg-red-500 text-white text-xs px-3 py-1.5 rounded-md shadow-md">
+                      {chatError}
+                    </div>
+                  )}
+                  <div className={`bg-[#1e293b] rounded-lg flex flex-col w-full border border-slate-700/50 focus-within:border-blue-500/50 shadow-sm transition-colors ${attachment ? 'pt-2' : ''}`}>
+                    
+                    {attachment && (
+                      <div className="px-4 pb-2 mb-2 border-b border-[#334155] flex items-center gap-3">
+                        <div className="w-12 h-12 bg-[#0a0f1c] rounded border border-[#334155] flex items-center justify-center overflow-hidden flex-shrink-0">
+                          {attachmentType?.startsWith('image/') ? (
+                            <img src={attachment} alt="preview" className="w-full h-full object-cover" />
+                          ) : (
+                            <i className="ph-bold ph-paperclip text-[20px] text-slate-400"></i>
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm font-medium text-slate-200 truncate">{attachmentName}</div>
+                          <div className="text-xs text-slate-500">Eklenmeye hazır</div>
+                        </div>
+                        <button type="button" onClick={() => { setAttachment(null); setAttachmentName(''); setAttachmentType(''); }} className="text-slate-400 hover:text-red-400 p-1 bg-[#0a0f1c] rounded-full">
+                          <i className="ph-bold ph-x text-[16px]"></i>
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center px-4 py-2">
+                      <input type="file" id="chat-file-upload" className="hidden" onChange={handleChatFileSelect} />
+                      <button 
+                        type="button"
+                        onClick={() => document.getElementById('chat-file-upload').click()}
+                        className="w-6 h-6 rounded-full bg-slate-400 text-[#1e293b] flex items-center justify-center hover:bg-slate-200 flex-shrink-0 transition-colors"
+                        title="Dosya Ekle (Maks 500KB)"
+                      >
+                        <i className="ph-bold ph-plus text-[16px]"></i>
+                      </button>
+                      
+                      <form onSubmit={handleSendMessage} className="flex-1 ml-4 flex items-center">
+                        <input 
+                          type="text" 
+                          value={messageInput}
+                          onChange={(e) => setMessageInput(e.target.value)}
+                          placeholder={`#${activeChannel?.name} kanalına mesaj gönder`}
+                          className="bg-transparent border-none focus:outline-none text-slate-200 w-full text-[15px] py-1"
+                          autoComplete="off"
+                        />
+                        <button type="submit" className="hidden">Gönder</button>
+                      </form>
+
+                      <div className="flex items-center gap-3 text-slate-400 flex-shrink-0 ml-2">
+                        <button className="hover:text-slate-200 transition-colors"><i className="ph-fill ph-gift text-[22px]"></i></button>
+                        <button className="hover:text-slate-200 font-bold text-sm bg-slate-700/50 px-2 py-0.5 rounded transition-colors">GIF</button>
+                        <button className="hover:text-slate-200 transition-colors"><i className="ph-fill ph-smiley text-[22px]"></i></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* SAĞ KENAR ÇUBUĞU (ÜYELER) */}
+          {activeServerId !== '@me' && activeChannelId && (
+            <div className="w-[240px] bg-[#111828] hidden lg:flex flex-col flex-shrink-0 border-l border-[#1e293b]">
+              <div className="p-4 flex-1 overflow-y-auto custom-scrollbar">
+                <h3 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-3">Çevrimiçi — {users.length}</h3>
+                
+                <div className="space-y-1">
+                  {users.map(user => (
+                    <div key={user.id} className="flex items-center gap-3 px-2 py-1.5 rounded-md hover:bg-[#1e293b] cursor-pointer group transition-colors">
+                      <div className="relative">
+                        <img src={user.avatar} alt={user.username} className="w-8 h-8 rounded-full bg-[#0a0f1c]" />
+                        <div className={`absolute bottom-0 right-0 w-3 h-3 border-2 border-[#111828] rounded-full ${user.status === 'dnd' ? 'bg-red-500' : user.status === 'idle' ? 'bg-yellow-500' : user.status === 'offline' ? 'bg-slate-500' : 'bg-emerald-500'}`}></div>
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="font-medium text-slate-300 group-hover:text-white text-sm leading-tight">{user.username}</span>
+                        {user.id === activeServer?.ownerId && <span className="text-[9px] text-blue-400 uppercase font-bold mt-0.5">Sunucu Sahibi</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MODALLAR */}
+          {showSettingsModal && (
+            <div className="fixed inset-0 bg-[#0a0f1c]/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+              <div className="bg-[#111828] rounded-xl shadow-2xl shadow-blue-900/10 w-[480px] max-w-full overflow-hidden flex flex-col border border-[#1e293b]">
+                <div className="p-6 relative">
+                  <button onClick={() => setShowSettingsModal(false)} className="absolute top-4 right-4 text-slate-500 hover:text-slate-300">
+                    <i className="ph-bold ph-x text-[24px]"></i>
+                  </button>
+                  <h2 className="text-2xl font-bold text-white mb-6 text-center">Kullanıcı Ayarları</h2>
+                  
+                  {settingsError && (
+                    <div className="bg-red-500/10 border border-red-500/50 text-red-400 text-sm p-3 rounded-lg mb-6 text-center">
+                      {settingsError}
+                    </div>
+                  )}
+
+                  <form onSubmit={handleUpdateProfile} className="space-y-5">
+                    <div className="flex flex-col items-center gap-4 mb-2">
+                      <div 
+                        className="relative group cursor-pointer" 
+                        onClick={() => document.getElementById('profile-image-upload').click()}
+                        title="Bilgisayardan Fotoğraf Yükle"
+                      >
+                        <img src={editAvatar || currentUserProfile.avatar} alt="Önizleme" className="w-24 h-24 rounded-full border-4 border-[#1e293b] bg-[#0a0f1c] object-cover transition-opacity group-hover:opacity-40" />
+                        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                          <span className="text-[10px] font-bold text-white drop-shadow-md bg-black/60 px-2 py-1 rounded">DEĞİŞTİR</span>
+                        </div>
+                        <div className={`absolute bottom-0 right-0 w-6 h-6 border-4 border-[#111828] rounded-full z-10 ${editStatus === 'dnd' ? 'bg-red-500' : editStatus === 'idle' ? 'bg-yellow-500' : editStatus === 'offline' ? 'bg-slate-500' : 'bg-emerald-500'}`}></div>
+                      </div>
+                      <input 
+                        type="file" 
+                        id="profile-image-upload" 
+                        accept="image/*" 
+                        className="hidden" 
+                        onChange={(e) => {
+                          const file = e.target.files[0];
+                          if (file) {
+                            if (file.size > 524288) { setSettingsError('Veritabanı sınırı için dosya 500KB\'dan küçük olmalıdır.'); return; }
+                            const reader = new FileReader();
+                            reader.onloadend = () => setEditAvatar(reader.result);
+                            reader.readAsDataURL(file);
+                          }
+                        }} 
+                      />
+                      <div className="flex gap-2 w-full">
+                        <button 
+                          type="button" 
+                          onClick={() => document.getElementById('profile-image-upload').click()}
+                          className="bg-emerald-600 hover:bg-emerald-500 text-white text-sm px-3 py-2 rounded-lg transition-colors whitespace-nowrap shadow-sm"
+                        >
+                          📁 Dosya Seç
+                        </button>
+                        <input 
+                          type="text" 
+                          value={editAvatar} onChange={(e) => setEditAvatar(e.target.value)}
+                          className="flex-1 bg-[#0a0f1c] text-slate-200 text-sm p-2 rounded-lg border border-[#1e293b] focus:border-blue-500 outline-none transition-all min-w-0"
+                          placeholder="Veya URL yapıştır"
+                        />
+                        <button 
+                          type="button" 
+                          onClick={generateRandomAvatar}
+                          className="bg-[#1e293b] hover:bg-slate-700 text-slate-200 text-sm px-3 py-2 rounded-lg transition-colors whitespace-nowrap"
+                        >
+                          🎲 Rastgele
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-3">
+                      <div className="flex-1">
+                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Kullanıcı Adı</label>
+                        <div className="relative">
+                          <i className="ph-fill ph-user absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg"></i>
+                          <input 
+                            type="text" 
+                            value={editUsername} onChange={(e) => setEditUsername(e.target.value)}
+                            className="w-full bg-[#0a0f1c] text-slate-200 p-3 pl-10 rounded-lg border border-[#1e293b] focus:border-blue-500 outline-none transition-all"
+                            placeholder="Kullanıcı Adı" required
+                          />
+                        </div>
+                      </div>
+                      <div className="w-28">
+                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Etiket</label>
+                        <div className="relative">
+                          <i className="ph-bold ph-at absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg"></i>
+                          <input 
+                            type="text" 
+                            maxLength="4"
+                            value={editTag} onChange={(e) => setEditTag(e.target.value.replace(/[^0-9]/g, ''))}
+                            className="w-full bg-[#0a0f1c] text-slate-200 p-3 pl-9 rounded-lg border border-[#1e293b] focus:border-blue-500 outline-none transition-all"
+                            placeholder="1234" required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Hakkımda</label>
+                      <textarea 
+                        value={editAboutMe} onChange={(e) => setEditAboutMe(e.target.value)}
+                        className="w-full bg-[#0a0f1c] text-slate-200 p-3 rounded-lg border border-[#1e293b] focus:border-blue-500 outline-none transition-all resize-none h-20"
+                        placeholder="Kendinden bahset..."
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Durum</label>
+                      <select 
+                        value={editStatus} 
+                        onChange={(e) => setEditStatus(e.target.value)}
+                        className="w-full bg-[#0a0f1c] text-slate-200 p-3 rounded-lg border border-[#1e293b] focus:border-blue-500 outline-none transition-all appearance-none cursor-pointer"
+                      >
+                        <option value="online">🟢 Müsait (Çevrimiçi)</option>
+                        <option value="idle">🌙 Boşta</option>
+                        <option value="dnd">🔴 Rahatsız Etmeyin</option>
+                        <option value="offline">⚪ Görünmez</option>
+                      </select>
+                    </div>
+                  </form>
+                </div>
+                
+                <div className="bg-[#0a0f1c] p-4 flex justify-between items-center border-t border-[#1e293b]">
+                  <button onClick={handleLogout} className="text-red-400 hover:text-red-300 hover:bg-red-500/10 px-4 py-2 rounded-lg font-medium text-sm transition-colors flex items-center gap-2">
+                    Çıkış Yap
+                  </button>
+                  <div className="flex gap-3">
+                    <button onClick={() => setShowSettingsModal(false)} className="text-slate-400 hover:text-white font-medium text-sm transition-colors">İptal</button>
+                    <button 
+                      onClick={handleUpdateProfile}
+                      className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-6 rounded-lg transition-colors shadow-lg shadow-blue-600/20"
+                    >
+                      Değişiklikleri Kaydet
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showServerSettingsModal && (
+            <div className="fixed inset-0 bg-[#0a0f1c]/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+              <div className="bg-[#111828] rounded-xl shadow-2xl shadow-blue-900/10 w-[700px] max-w-full overflow-hidden flex border border-[#1e293b] h-[500px]">
+                
+                <div className="w-48 bg-[#0a0f1c] border-r border-[#1e293b] flex flex-col">
+                  <div className="p-4 font-bold text-xs text-slate-500 uppercase tracking-wider">
+                    {activeServer?.name}
+                  </div>
+                  <div className="flex-1 px-2 space-y-1">
+                    <button 
+                      onClick={() => setServerSettingsTab('overview')}
+                      className={`w-full text-left px-3 py-2 rounded-md font-medium text-sm transition-colors
+                        ${serverSettingsTab === 'overview' ? 'bg-[#1e293b] text-white' : 'text-slate-400 hover:bg-[#1e293b]/50 hover:text-slate-200'}
+                      `}
+                    >
+                      Genel Görünüm
+                    </button>
+                    <button 
+                      onClick={() => setServerSettingsTab('roles')}
+                      className={`w-full text-left px-3 py-2 rounded-md font-medium text-sm transition-colors
+                        ${serverSettingsTab === 'roles' ? 'bg-[#1e293b] text-white' : 'text-slate-400 hover:bg-[#1e293b]/50 hover:text-slate-200'}
+                      `}
+                    >
+                      Roller
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex-1 flex flex-col relative">
+                  <div className="p-6 flex-1 overflow-y-auto custom-scrollbar">
+                    <button onClick={() => setShowServerSettingsModal(false)} className="absolute top-4 right-4 text-slate-500 hover:text-slate-300">
+                      <i className="ph-bold ph-x text-[24px]"></i>
+                    </button>
+                    
+                    {serverSettingsError && (
+                      <div className="bg-red-500/10 border border-red-500/50 text-red-400 text-sm p-3 rounded-lg mb-6 text-center">
+                        {serverSettingsError}
+                      </div>
+                    )}
+
+                    {serverSettingsTab === 'overview' ? (
+                      <div>
+                        <h2 className="text-xl font-bold text-white mb-6">Sunucu Genel Görünümü</h2>
+                        <form className="space-y-6">
+                          <div className="flex items-start gap-6 mb-2">
+                            <div 
+                              className="relative group cursor-pointer flex-shrink-0" 
+                              onClick={() => document.getElementById('server-icon-upload').click()}
+                              title="Bilgisayardan Sunucu İkonu Yükle"
+                            >
+                              <img src={editServerIcon || activeServer?.icon} alt="Sunucu İkonu Önizleme" className="w-24 h-24 rounded-2xl border-2 border-[#1e293b] bg-[#0a0f1c] object-cover transition-opacity group-hover:opacity-40" />
+                              <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                                <span className="text-[10px] font-bold text-white drop-shadow-md bg-black/60 px-2 py-1 rounded">DEĞİŞTİR</span>
+                              </div>
+                            </div>
+                            <input 
+                              type="file" 
+                              id="server-icon-upload" 
+                              accept="image/*" 
+                              className="hidden" 
+                              onChange={(e) => {
+                                const file = e.target.files[0];
+                                if (file) {
+                                  if (file.size > 524288) { setServerSettingsError('Veritabanı sınırı için dosya 500KB\'dan küçük olmalıdır.'); return; }
+                                  const reader = new FileReader();
+                                  reader.onloadend = () => setEditServerIcon(reader.result);
+                                  reader.readAsDataURL(file);
+                                }
+                              }} 
+                            />
+                            <div className="flex-1 mt-2">
+                              <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Sunucu İkonu</label>
+                              <div className="flex gap-2 w-full">
+                                <button 
+                                  type="button" 
+                                  onClick={() => document.getElementById('server-icon-upload').click()}
+                                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-sm px-3 py-2 rounded-lg transition-colors whitespace-nowrap shadow-sm"
+                                >
+                                  📁 Dosya Seç
+                                </button>
+                                <input 
+                                  type="text" 
+                                  value={editServerIcon} onChange={(e) => setEditServerIcon(e.target.value)}
+                                  className="w-full bg-[#0a0f1c] text-slate-200 text-sm p-2 rounded-lg border border-[#1e293b] focus:border-blue-500 outline-none transition-all min-w-0"
+                                  placeholder="Veya URL yapıştır"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Sunucu Adı</label>
+                            <input 
+                              type="text" 
+                              value={editServerName} onChange={(e) => setEditServerName(e.target.value)}
+                              className="w-full bg-[#0a0f1c] text-slate-200 p-3 rounded-lg border border-[#1e293b] focus:border-blue-500 outline-none transition-all"
+                              placeholder="Sunucu Adı" required
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Davet ID'si (Arkadaşlarına Gönder)</label>
+                            <div className="flex gap-2">
+                              <input 
+                                type="text" 
+                                value={activeServer?.id || ''}
+                                readOnly
+                                className="flex-1 bg-[#0a0f1c] text-slate-400 p-3 rounded-lg border border-[#1e293b] outline-none cursor-text select-all font-mono text-sm"
+                              />
+                              <button 
+                                type="button"
+                                onClick={copyInviteToClipboard}
+                                className={`px-4 py-2 rounded-lg transition-colors font-medium flex items-center gap-2 ${copySuccessText === 'Kopyalandı!' ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'bg-[#1e293b] hover:bg-slate-700 text-slate-200'}`}
+                              >
+                                {copySuccessText === 'Kopyalandı!' ? <i className="ph-bold ph-check text-[16px]"></i> : <i className="ph-bold ph-copy text-[16px]"></i>}
+                                {copySuccessText}
+                              </button>
+                            </div>
+                          </div>
+                        </form>
+                      </div>
+                    ) : (
+                      <div>
+                        <h2 className="text-xl font-bold text-white mb-6">Roller</h2>
+                        <p className="text-sm text-slate-400 mb-6">Sunucu üyeleri için özel roller oluşturarak onlara isim renkleri atayabilirsin.</p>
+                        
+                        <div className="bg-[#0a0f1c] p-4 rounded-lg border border-[#1e293b] mb-6 flex items-end gap-3">
+                          <div className="flex-1">
+                            <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Yeni Rol Adı</label>
+                            <input 
+                              type="text" 
+                              value={newRoleName} onChange={(e) => setNewRoleName(e.target.value)}
+                              className="w-full bg-[#111828] text-slate-200 p-2 rounded-lg border border-[#1e293b] focus:border-blue-500 outline-none transition-all"
+                              placeholder="Örn: VIP, Moderatör"
+                            />
+                          </div>
+                          <div className="w-20">
+                            <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Renk</label>
+                            <input 
+                              type="color" 
+                              value={newRoleColor} onChange={(e) => setNewRoleColor(e.target.value)}
+                              className="w-full h-[42px] bg-[#111828] rounded-lg border border-[#1e293b] cursor-pointer"
+                            />
+                          </div>
+                          <button 
+                            onClick={handleAddRole}
+                            className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-[10px] rounded-lg font-medium transition-colors shadow-sm"
+                          >
+                            Ekle
+                          </button>
+                        </div>
+
+                        <div className="space-y-2">
+                          {serverRoles.map(role => (
+                            <div key={role.id} className="flex items-center justify-between bg-[#0a0f1c] p-3 rounded-lg border border-[#1e293b]">
+                              <div className="flex items-center gap-3">
+                                <div className="w-4 h-4 rounded-full" style={{ backgroundColor: role.color }}></div>
+                                <span className="font-medium text-slate-200">{role.name}</span>
+                              </div>
+                              {role.id !== 'everyone' && (
+                                <button 
+                                  onClick={() => handleDeleteRole(role.id)}
+                                  className="text-slate-500 hover:text-red-400 transition-colors p-1"
+                                  title="Rolü Sil"
+                                >
+                                  <i className="ph-fill ph-trash text-[18px]"></i>
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  
+                  <div className="bg-[#0a0f1c] p-4 flex justify-between items-center border-t border-[#1e293b]">
+                    <div className="text-xs text-slate-500">Değişiklikleri kaydetmeyi unutma.</div>
+                    <div className="flex gap-3">
+                      <button onClick={() => setShowServerSettingsModal(false)} className="text-slate-400 hover:text-white font-medium text-sm transition-colors">İptal</button>
+                      <button 
+                        onClick={handleUpdateServer}
+                        className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-6 rounded-lg transition-colors shadow-lg shadow-blue-600/20"
+                      >
+                        Değişiklikleri Kaydet
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showCreateServerModal && (
+            <div className="fixed inset-0 bg-[#0a0f1c]/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+              <div className="bg-[#111828] rounded-xl shadow-2xl shadow-blue-900/10 w-[440px] max-w-full overflow-hidden flex flex-col border border-[#1e293b]">
+                <div className="p-6 relative">
+                  <button onClick={() => setShowCreateServerModal(false)} className="absolute top-4 right-4 text-slate-500 hover:text-slate-300">
+                    <i className="ph-bold ph-x text-[24px]"></i>
+                  </button>
+                  <h2 className="text-2xl font-bold text-white mb-2 text-center">Sunucu Seçenekleri</h2>
+                  <p className="text-slate-400 mb-6 text-center text-sm">Yeni bir sunucu oluştur veya var olan bir sunucuya katıl.</p>
+                  
+                  <div className="flex bg-[#0a0f1c] rounded-lg p-1 mb-6 border border-[#1e293b]">
+                    <button 
+                      onClick={() => setServerActionTab('create')} 
+                      className={`flex-1 py-2 rounded-md text-sm font-bold transition-colors ${serverActionTab === 'create' ? 'bg-[#1e293b] text-white shadow-sm' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      Oluştur
+                    </button>
+                    <button 
+                      onClick={() => setServerActionTab('join')} 
+                      className={`flex-1 py-2 rounded-md text-sm font-bold transition-colors ${serverActionTab === 'join' ? 'bg-[#1e293b] text-white shadow-sm' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      Katıl
+                    </button>
+                  </div>
+
+                  {serverActionTab === 'create' ? (
+                    <form onSubmit={handleCreateServer}>
+                      <div className="mb-2">
+                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Sunucu Adı</label>
+                        <input 
+                          type="text" 
+                          className="w-full bg-[#0a0f1c] text-slate-200 p-3 rounded-lg border border-[#1e293b] focus:border-blue-500 outline-none transition-all"
+                          value={newServerName}
+                          onChange={(e) => setNewServerName(e.target.value)}
+                          placeholder={`${currentUserProfile?.username || 'Kullanıcı'} adlı kişinin sunucusu`}
+                          autoFocus required
+                        />
+                      </div>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleJoinServer}>
+                      <div className="mb-2">
+                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Davet ID'si</label>
+                        <input 
+                          type="text" 
+                          className={`w-full bg-[#0a0f1c] text-slate-200 p-3 rounded-lg border ${joinServerMessage.type === 'error' ? 'border-red-500' : joinServerMessage.type === 'success' ? 'border-emerald-500' : 'border-[#1e293b] focus:border-blue-500'} outline-none transition-all font-mono`}
+                          value={joinServerId}
+                          onChange={(e) => setJoinServerId(e.target.value)}
+                          placeholder="Örn: aB1cD2eF3gH4"
+                          autoFocus required
+                        />
+                        {joinServerMessage.text && (
+                          <p className={`mt-2 text-xs font-bold ${joinServerMessage.type === 'error' ? 'text-red-400' : 'text-emerald-400'}`}>
+                            {joinServerMessage.text}
+                          </p>
+                        )}
+                      </div>
+                    </form>
+                  )}
+                </div>
+                
+                <div className="bg-[#0a0f1c] p-4 flex justify-between items-center border-t border-[#1e293b]">
+                  <button onClick={() => setShowCreateServerModal(false)} className="text-slate-400 hover:text-white font-medium text-sm transition-colors">İptal</button>
+                  {serverActionTab === 'create' ? (
+                    <button 
+                      onClick={handleCreateServer}
+                      className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-6 rounded-lg transition-colors shadow-lg shadow-blue-600/20"
+                    >
+                      Oluştur
+                    </button>
+                  ) : (
+                    <button 
+                      onClick={handleJoinServer}
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-6 rounded-lg transition-colors shadow-lg shadow-emerald-600/20"
+                    >
+                      Katıl
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showCreateChannelModal && (
+            <div className="fixed inset-0 bg-[#0a0f1c]/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+              <div className="bg-[#111828] rounded-xl shadow-2xl shadow-blue-900/10 w-[460px] max-w-full overflow-hidden flex flex-col border border-[#1e293b]">
+                <div className="p-4 border-b border-[#1e293b] flex justify-between items-center bg-[#0a0f1c]">
+                  <h2 className="text-xl font-bold text-white">Kanal Oluştur</h2>
+                  <button onClick={() => setShowCreateChannelModal(false)} className="text-slate-500 hover:text-slate-300">
+                    <i className="ph-bold ph-x text-[24px]"></i>
+                  </button>
+                </div>
+                <div className="p-5">
+                  <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Kanal Tipi</label>
+                  
+                  <div className="bg-[#0a0f1c] rounded-lg border border-[#1e293b] flex flex-col gap-1 mb-6 p-1.5">
+                    <button 
+                      onClick={() => setNewChannelType('text')}
+                      className={`flex items-center gap-3 p-3 rounded-md text-left transition-colors ${newChannelType === 'text' ? 'bg-[#1e293b] shadow-sm' : 'hover:bg-[#1e293b]/50'}`}
+                    >
+                      <i className={`ph-bold ph-hash text-[24px] ${newChannelType === 'text' ? 'text-blue-500' : 'text-slate-500'}`}></i>
+                      <div className="flex-1">
+                        <div className="text-white font-medium">Metin Kanalı</div>
+                        <div className="text-xs text-slate-400">Mesaj, resim, GIF, emoji gönder.</div>
+                      </div>
+                      <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${newChannelType === 'text' ? 'border-blue-500' : 'border-slate-500'}`}>
+                        {newChannelType === 'text' && <div className="w-2.5 h-2.5 bg-blue-500 rounded-full"></div>}
+                      </div>
+                    </button>
+                    <button 
+                      onClick={() => setNewChannelType('voice')}
+                      className={`flex items-center gap-3 p-3 rounded-md text-left transition-colors ${newChannelType === 'voice' ? 'bg-[#1e293b] shadow-sm' : 'hover:bg-[#1e293b]/50'}`}
+                    >
+                      <i className={`ph-fill ph-speaker-high text-[24px] ${newChannelType === 'voice' ? 'text-emerald-500' : 'text-slate-500'}`}></i>
+                      <div className="flex-1">
+                        <div className="text-white font-medium">Ses Kanalı</div>
+                        <div className="text-xs text-slate-400">Sesli, görüntülü sohbet et ve ekran paylaş.</div>
+                      </div>
+                      <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${newChannelType === 'voice' ? 'border-emerald-500' : 'border-slate-500'}`}>
+                        {newChannelType === 'voice' && <div className="w-2.5 h-2.5 bg-emerald-500 rounded-full"></div>}
+                      </div>
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleCreateChannel}>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Kanal Adı</label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                        {newChannelType === 'text' ? <i className="ph-bold ph-hash text-[16px]"></i> : <i className="ph-fill ph-speaker-high text-[16px]"></i>}
+                      </div>
+                      <input 
+                        type="text" 
+                        className="w-full bg-[#0a0f1c] text-slate-200 p-3 pl-9 rounded-lg border border-[#1e293b] focus:border-blue-500 outline-none transition-all"
+                        value={newChannelName}
+                        onChange={(e) => setNewChannelName(e.target.value)}
+                        placeholder="yeni-kanal"
+                        autoFocus
+                      />
+                    </div>
+                  </form>
+                </div>
+                <div className="bg-[#0a0f1c] p-4 flex justify-end gap-3 border-t border-[#1e293b]">
+                  <button onClick={() => setShowCreateChannelModal(false)} className="text-slate-400 hover:text-white font-medium text-sm transition-colors">İptal</button>
+                  <button 
+                    onClick={handleCreateChannel}
+                    className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-6 rounded-lg transition-colors shadow-lg shadow-blue-600/20 text-sm"
+                  >
+                    Kanal Oluştur
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
